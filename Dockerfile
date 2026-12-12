@@ -1,22 +1,37 @@
-FROM golang:1.23
 
-# Install dependencies
-RUN apt update && apt install git -y
+# Stage 1: Build
+FROM golang:1.23-alpine AS builder
 
-# Create and set the working directory
 WORKDIR /app
 
-# Copy the application code & dependencies
-COPY app/ /app
+# Copy dependency files first
+COPY app/go.mod app/go.sum ./
 
-# Get Go dependencies
-RUN go mod tidy
+# Download dependencies
+RUN go mod download
 
-# Build the Go application
-RUN go build -o myapp ./main.go
+# Copy source code
+COPY app/ ./
 
-# Expose the app port
+# Build static binary
+RUN CGO_ENABLED=0 GOOS=linux go build -o myapp ./main.go
+
+
+# Stage 2: Runtime
+FROM alpine:3.21
+
+WORKDIR /app
+
+# Install CA certificates
+RUN apk add --no-cache ca-certificates
+
+# Copy only the compiled binary
+COPY --from=builder /app/myapp .
+
+# Run as non-root user
+RUN adduser -D -H appuser
+USER appuser
+
 EXPOSE 80
 
-# Run the Go application
-CMD ["/app/myapp"]
+CMD ["./myapp"]
