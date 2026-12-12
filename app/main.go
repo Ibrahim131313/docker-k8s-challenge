@@ -1,71 +1,74 @@
+
 package main
 
 import (
+    "context"
     "fmt"
     "log"
     "net/http"
     "os"
+
     "github.com/go-redis/redis/v8"
     "github.com/gorilla/mux"
-    "context"
-    "strconv"
 )
 
 var ctx = context.Background()
+var rdb *redis.Client
 
-// Initialize Redis client
-var rdb = redis.NewClient(&redis.Options{
-    Addr:     fmt.Sprintf(os.Getenv("REDIS_HOST") + ":" + os.Getenv("REDIS_PORT")),
-    Password: "", // No password set
-    DB:       0,  // Default DB
-})
+func main() {
 
-func db_checker() {
-	err := rdb.Ping(ctx).Err()  
-	if err != nil {
-		fmt.Println("Redis is not connected:", err)
-		os.Exit(1)
-	} else {
-		fmt.Println("Redis is successfully connected!")
-	}
+    // Redis configuration
+    redisHost := os.Getenv("REDIS_HOST")
+    redisPort := os.Getenv("REDIS_PORT")
+    appPort := os.Getenv("APP_PORT")
+
+    if redisHost == "" {
+        redisHost = "redis"
+    }
+
+    if redisPort == "" {
+        redisPort = "6379"
+    }
+
+    if appPort == "" {
+        appPort = "80"
+    }
+
+    // Initialize Redis client
+    rdb = redis.NewClient(&redis.Options{
+        Addr:     fmt.Sprintf("%s:%s", redisHost, redisPort),
+        Password: "",
+        DB:       0,
+    })
+
+    // Check Redis connection
+    if err := rdb.Ping(ctx).Err(); err != nil {
+        log.Fatal("Redis connection failed: ", err)
+    }
+
+    log.Println("Redis connected successfully!")
+
+    // HTTP routes
+    router := mux.NewRouter()
+    router.HandleFunc("/", hello).Methods("GET")
+
+    log.Println("Server running on port ", appPort)
+
+    log.Fatal(http.ListenAndServe(":"+appPort, router))
 }
 
 func hello(w http.ResponseWriter, r *http.Request) {
 
-	// Logging in app stdout
-	fmt.Println("Wow! A new visit")
+    log.Println("A new visitor!")
 
-    // Get the current visit count
-    visits, err := rdb.Get(ctx, "visits").Result()
+    // Increment visitors counter
+    visits, err := rdb.Incr(ctx, "visits").Result()
+
     if err != nil {
-		// Check the Redis server
-		db_checker()
-        visits = "0"
+        log.Println("Redis error:", err)
+        http.Error(w, "Redis error", http.StatusServiceUnavailable)
+        return
     }
 
-    // Increment visit count
-    newVisits, err := strconv.Atoi(visits) // Convert string to integer
-    if err != nil {
-        fmt.Println("Error converting visits to integer:", err)
-        newVisits = 0
-    }
-    newVisits++
-
-    // Store the updated visit count
-    rdb.Set(ctx, "visits", strconv.Itoa(newVisits), 0)
-
-    // Respond with the visit count
-    fmt.Fprintf(w, "Hello, World! You are visitor number %d.", newVisits)
-}
-
-func main() {
-	// Check the Redis server
-	db_checker()
-
-	// Start the Go App server
-    router := mux.NewRouter()
-    router.HandleFunc("/", hello)
-
-    fmt.Println("Server is running...")
-    log.Fatal(http.ListenAndServe(":" + os.Getenv("APP_PORT"), router))
+    fmt.Fprintf(w, "Hello, World! You are visitor number %d.", visits)
 }
