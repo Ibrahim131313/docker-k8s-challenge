@@ -19,4 +19,4 @@ RUN go build -o myapp ./main.go
 EXPOSE 80
 
 # Run the Go application
-CMD ["/bin/myapp"]
+CMD ["/app/myapp"]
