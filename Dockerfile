@@ -4,17 +4,17 @@ FROM golang:1.23-alpine AS builder
 
 WORKDIR /app
 
-# Copy dependency files first
-COPY app/go.mod app/go.sum ./
+# Copy Go dependencies
+COPY app/go.mod ./
 
 # Download dependencies
 RUN go mod download
 
-# Copy source code
+# Copy application source code
 COPY app/ ./
 
-# Build static binary
-RUN CGO_ENABLED=0 GOOS=linux go build -o myapp ./main.go
+# Build the Go application
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o myapp ./main.go
 
 
 # Stage 2: Runtime
@@ -25,11 +25,13 @@ WORKDIR /app
 # Install CA certificates
 RUN apk add --no-cache ca-certificates
 
-# Copy only the compiled binary
-COPY --from=builder /app/myapp .
+# Create non-root user
+RUN adduser -D -H appuser
+
+# Copy compiled binary
+COPY --from=builder --chown=appuser:appuser /app/myapp .
 
 # Run as non-root user
-RUN adduser -D -H appuser
 USER appuser
 
 EXPOSE 80
